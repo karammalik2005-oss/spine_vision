@@ -3,36 +3,91 @@
 @tailwind utilities;
 
 @layer base {
-  html {
+  :root {
+    color-scheme: light;
+    --ink-950: 255 255 255;
+    --ink-900: 250 250 250;
+    --ink-850: 244 244 245;
+    --ink-800: 236 236 239;
+    --ink-700: 228 228 231;
+    --ink-600: 212 212 216;
+    --ink-500: 161 161 170;
+    --ash-500: 113 113 122;
+    --ash-400: 82 82 91;
+    --ash-300: 50 50 56;
+    --ash-200: 24 24 27;
+    --ash-100: 9 9 11;
+    --contrast: 255 255 255;
+    --strong: 0 0 0;
+    --bg-glow-1: rgba(0, 0, 0, 0.03);
+    --bg-glow-2: rgba(0, 0, 0, 0.025);
+    --scroll-track: #f4f4f5;
+    --scroll-thumb: #d4d4d8;
+    --scroll-thumb-hover: #a1a1aa;
+  }
+
+  html.dark {
     color-scheme: dark;
+    --ink-950: 0 0 0;
+    --ink-900: 5 5 5;
+    --ink-850: 10 10 10;
+    --ink-800: 16 16 16;
+    --ink-700: 23 23 23;
+    --ink-600: 31 31 31;
+    --ink-500: 42 42 42;
+    --ash-500: 107 107 107;
+    --ash-400: 138 138 138;
+    --ash-300: 163 163 163;
+    --ash-200: 196 196 196;
+    --ash-100: 228 228 228;
+    --contrast: 0 0 0;
+    --strong: 255 255 255;
+    --bg-glow-1: rgba(255, 255, 255, 0.04);
+    --bg-glow-2: rgba(255, 255, 255, 0.03);
+    --scroll-track: #0a0a0a;
+    --scroll-thumb: #2a2a2a;
+    --scroll-thumb-hover: #3a3a3a;
+  }
+
+  html {
     /* Base for every rem-sized utility. Well above the browser's 16px: this is
-       a dense, dark, data-heavy UI and the default read too small. Type,
+       a dense, data-heavy UI and the default read too small. Type,
        padding, max-widths and the assistant dock are all sized in rem, so the
        whole layout scales from this one value. */
     font-size: 25px;
   }
 
   body {
-    @apply bg-black text-ash-300 font-sans antialiased;
+    @apply bg-ink-950 text-ash-300 font-sans antialiased;
     background-image:
-      radial-gradient(60rem 40rem at 15% -10%, rgba(255, 255, 255, 0.04), transparent 60%),
-      radial-gradient(50rem 30rem at 110% 10%, rgba(255, 255, 255, 0.03), transparent 60%);
+      radial-gradient(60rem 40rem at 15% -10%, var(--bg-glow-1), transparent 60%),
+      radial-gradient(50rem 30rem at 110% 10%, var(--bg-glow-2), transparent 60%);
     background-attachment: fixed;
     min-height: 100vh;
   }
 
   ::selection {
-    @apply bg-ash-500/40 text-ash-100;
+    @apply bg-ash-500/30 text-ash-100;
   }
 
   *:focus-visible {
-    @apply outline-none ring-2 ring-ash-500/70 ring-offset-2 ring-offset-black;
+    @apply outline-none ring-2 ring-ash-500/70 ring-offset-2 ring-offset-ink-950;
   }
+}
+
+/* Temporary transition class applied while toggling between dark and white mode */
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition-property: background-color, border-color, color, fill, stroke, box-shadow, filter, opacity !important;
+  transition-duration: 420ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 @layer components {
   .panel {
-    @apply rounded-xl border border-ink-600 bg-ink-900/80 backdrop-blur-sm;
+    @apply rounded-xl border border-ink-600 bg-ink-900/85 shadow-sm backdrop-blur-sm dark:bg-ink-900/80 dark:shadow-none;
   }
 
   .panel-header {
@@ -55,7 +110,7 @@
   }
 
   .btn-primary {
-    @apply btn bg-ash-100 text-black hover:bg-white;
+    @apply btn bg-ash-100 text-contrast hover:bg-strong;
   }
 
   .btn-ghost {
@@ -69,12 +124,12 @@
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #0a0a0a;
+  background: var(--scroll-track);
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a2a2a;
+  background: var(--scroll-thumb);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a3a3a;
+  background: var(--scroll-thumb-hover);
 }

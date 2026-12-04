@@ -103,14 +103,16 @@ async function buildUserContent(findings) {
  * ------------------------------------------------------------------ */
 
 export function templateReport(findings) {
-  const abnormal = findings.filter((finding) => finding.severity !== "normal");
+  const measured = findings.filter((finding) => finding.measurable !== false);
+  const abnormal = measured.filter((finding) => finding.severity !== "normal");
 
   const rows = findings
-    .map(
-      (finding) =>
-        `| ${titleize(finding.condition)} | ${finding.severity} | ` +
-        `${((finding.confidence ?? 0) * 100).toFixed(0)}% |`
-    )
+    .map((finding) => {
+      const band = finding.measurable === false ? "not measurable" : finding.severity;
+      const quality =
+        finding.measurable === false ? "—" : `${((finding.confidence ?? 0) * 100).toFixed(0)}%`;
+      return `| ${titleize(finding.condition)} | ${band} | ${quality} |`;
+    })
     .join("\n");
 
   const sections = findings
@@ -144,10 +146,12 @@ export function templateReport(findings) {
     )
     .join("\n");
 
-  const headline = abnormal.length
-    ? `${abnormal.length} of ${findings.length} measurements fell outside their normal band: ` +
+  const headline = !measured.length
+    ? "No measurements could be computed for this scan."
+    : abnormal.length
+    ? `${abnormal.length} of ${measured.length} measured condition${measured.length === 1 ? "" : "s"} fell outside their normal band: ` +
       `${abnormal.map((f) => `${titleize(f.condition)} (${f.severity})`).join(", ")}.`
-    : `All ${findings.length} measurements fell within their normal bands.`;
+    : `All ${measured.length} measured condition${measured.length === 1 ? "" : "s"} fell within their normal bands.`;
 
   return `## Summary
 

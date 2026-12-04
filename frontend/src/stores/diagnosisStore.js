@@ -8,6 +8,8 @@ export const useDiagnosisStore = create((set) => ({
   /** Segmentation mask JSON staged alongside it. Required until the
    *  segmentation model can produce one. */
   pendingMask: null,
+  /** Optional manual intervertebral disc-gap mask JSON staged alongside it. */
+  pendingDiscMask: null,
   /** Whether the segmentation mask overlay is drawn on the X-ray. */
   showMask: true,
   /** Who the AI output is written for. Shared, so the report, the Q&A and the
@@ -22,15 +24,18 @@ export const useDiagnosisStore = create((set) => ({
   setActiveScanId: (activeScanId) => set({ activeScanId }),
   setPendingFile: (pendingFile) => set({ pendingFile }),
   setPendingMask: (pendingMask) => set({ pendingMask }),
+  setPendingDiscMask: (pendingDiscMask) => set({ pendingDiscMask }),
   clearPendingMask: () => set({ pendingMask: null }),
-  // Clearing the X-ray drops the mask too — a mask belongs to one image.
-  clearPendingFile: () => set({ pendingFile: null, pendingMask: null }),
+  clearPendingDiscMask: () => set({ pendingDiscMask: null }),
+  // Clearing the X-ray drops the masks too — masks belong to one image.
+  clearPendingFile: () => set({ pendingFile: null, pendingMask: null, pendingDiscMask: null }),
   setAudience: (audience) => set({ audience }),
-  // Leaving developer mode drops any staged mask — the model will make its own.
+  // Leaving developer mode drops staged masks — automatic segmentation makes its own.
   toggleDevMode: () =>
     set((state) => ({
       devMode: !state.devMode,
       pendingMask: state.devMode ? null : state.pendingMask,
+      pendingDiscMask: state.devMode ? null : state.pendingDiscMask,
     })),
   toggleAsk: () => set((state) => ({ askOpen: !state.askOpen })),
   closeAsk: () => set({ askOpen: false }),

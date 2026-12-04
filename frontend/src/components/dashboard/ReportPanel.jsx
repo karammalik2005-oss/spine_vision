@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/Button";
 import { streamReport } from "@/api/diagnosis";
 import { useDiagnosisStore } from "@/stores/diagnosisStore";
+import { useThemeStore } from "@/stores/themeStore";
 import { cn } from "@/lib/utils";
 
 const AUDIENCES = [
@@ -120,13 +121,14 @@ export function ReportPanel({ markdown, scanId }) {
     if (!contentRef.current) return;
     setExporting(true);
     try {
+      const isDark = useThemeStore.getState().theme === "dark";
       // html2pdf pulls in a large bundle — load it only on demand.
       const { default: html2pdf } = await import("html2pdf.js");
       await html2pdf()
         .set({
           margin: 12,
           filename: `spine-vision-report-${Date.now()}.pdf`,
-          html2canvas: { scale: 2, backgroundColor: "#000000" },
+          html2canvas: { scale: 2, backgroundColor: isDark ? "#000000" : "#ffffff" },
           jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
         })
         .from(contentRef.current)
@@ -180,7 +182,7 @@ export function ReportPanel({ markdown, scanId }) {
         </Button>
       </div>
 
-      <article ref={contentRef} className="rounded-lg bg-black p-1">
+      <article ref={contentRef} className="rounded-lg bg-ink-950 p-1">
         <Markdown remarkPlugins={[remarkGfm]} components={components}>
           {shown}
         </Markdown>

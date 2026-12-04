@@ -17,6 +17,7 @@ const imageUrl = (scanId, filePath) =>
 export const uploadScan = asyncHandler(async (req, res) => {
   const image = req.files?.file?.[0];
   const mask = req.files?.mask?.[0];
+  const discMask = req.files?.discMask?.[0];
 
   if (!image) throw ApiError.badRequest("No image file received");
 
@@ -30,7 +31,8 @@ export const uploadScan = asyncHandler(async (req, res) => {
     );
   }
 
-  const maskJson = mask ? readMask(mask.path) : null;
+  const maskJson = mask ? readMask(mask.path, "vertebra") : null;
+  const discMaskJson = discMask ? readMask(discMask.path, "disc") : null;
 
   const scan = await Scan.create({
     // Multer already minted this id to build the upload path; reusing it keeps
@@ -44,6 +46,9 @@ export const uploadScan = asyncHandler(async (req, res) => {
     maskJson,
     maskSource: mask ? "user" : "model",
     maskName: mask?.originalname ?? null,
+    discMaskJson,
+    discMaskSource: discMask ? "user" : "model",
+    discMaskName: discMask?.originalname ?? null,
   });
 
   // Fire-and-forget: the request returns immediately, the client polls status.
@@ -77,10 +82,12 @@ export const getResult = asyncHandler(async (req, res) => {
       fileName: scan.originalName,
       createdAt: scan.createdAt,
       maskJson: scan.maskJson ?? null,
+      discMaskJson: scan.discMaskJson ?? null,
       heatmaps: (scan.heatmaps ?? []).map((heatmap) => ({
         condition: heatmap.condition,
         severity: heatmap.severity,
         confidence: heatmap.confidence,
+        measurable: heatmap.measurable ?? true,
         summary: heatmap.summary ?? null,
         metrics: heatmap.metrics ?? null,
         caveats: heatmap.caveats ?? [],
@@ -219,22 +226,26 @@ export const getImage = asyncHandler(async (req, res) => {
  * The Python side does the real interpretation, but a mask that cannot possibly
  * work should fail as a 400 on upload, not as a failed scan two stages later.
  */
-function readMask(maskPath) {
+function readMask(maskPath, structureLabel = "structure") {
   let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(maskPath, "utf8"));
   } catch {
-    throw ApiError.badRequest("The mask file is not valid JSON");
+    throw ApiError.badRequest(`The ${structureLabel} mask file is not valid JSON`);
   }
 
-  const polygons = parsed?.annotations?.length
-    ? parsed.annotations.filter((entry) => entry?.segmentation?.[0]?.length >= 6)
-    : (parsed?.vertebrae ?? []).filter((entry) => entry?.polygon?.length >= 3);
+  const cocoPolygons = (parsed?.annotations ?? []).filter(
+    (entry) => entry?.segmentation?.[0]?.length >= 6
+  );
+  const svPolygons = [
+    ...(parsed?.vertebrae ?? []),
+    ...(parsed?.discs ?? []),
+  ].filter((entry) => entry?.polygon?.length >= 3);
 
-  if (!polygons.length) {
+  if (!cocoPolygons.length && !svPolygons.length) {
     throw ApiError.badRequest(
-      "No vertebra outlines found in the mask. Expected COCO " +
-        '{"annotations":[{"segmentation":[[...]]}]} or {"vertebrae":[{"polygon":[[x,y]...]}]}.'
+      `No ${structureLabel} outlines found in the mask. Expected COCO ` +
+        '{"annotations":[{"segmentation":[[...]]}]} or {"vertebrae"/"discs":[{"polygon":[[x,y]...]}]}.'
     );
   }
 

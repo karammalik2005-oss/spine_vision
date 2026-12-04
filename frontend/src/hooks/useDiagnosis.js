@@ -16,16 +16,19 @@ export function useUploadScan() {
   const { setActiveScanId, clearPendingFile } = useDiagnosisStore();
 
   return useMutation({
-    mutationFn: ({ file, mask }) => uploadXray(file, mask),
+    mutationFn: ({ file, mask, discMask }) => uploadXray(file, mask, discMask),
     onSuccess: (data, variables) => {
       setActiveScanId(data.scanId);
       clearPendingFile();
       queryClient.invalidateQueries({ queryKey: ["scan-history"] });
-      toast.success(
-        variables.mask
-          ? "X-ray and mask uploaded — analysis started"
-          : "X-ray uploaded — generating the mask, then analysing"
-      );
+      const msg = variables.mask && variables.discMask
+        ? "X-ray, vertebra mask, and disc-gap mask uploaded — analysis started"
+        : variables.mask
+        ? "X-ray and mask uploaded — analysis started"
+        : variables.discMask
+        ? "X-ray and disc-gap mask uploaded — segmenting vertebrae, then analysing"
+        : "X-ray uploaded — generating masks, then analysing";
+      toast.success(msg);
     },
     onError: (error) => {
       toast.error(error.response?.data?.message ?? "Upload failed");

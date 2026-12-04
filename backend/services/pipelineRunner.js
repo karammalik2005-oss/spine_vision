@@ -57,6 +57,19 @@ export async function run(scanId) {
       );
     }
 
+    if (scan.discMaskSource === "user" && scan.discMaskJson) {
+      console.log(`[pipeline] scan ${scanId} using the disc-gap mask supplied with the upload`);
+    } else if (env.discSegmentationEnabled) {
+      try {
+        const discMaskJson = await runDiscSegmentation(scanId);
+        await Scan.findByIdAndUpdate(scanId, { discMaskJson, discMaskSource: "model" });
+      } catch (discError) {
+        console.warn(
+          `[pipeline] scan ${scanId} automatic disc-gap segmentation skipped: ${discError.message}`
+        );
+      }
+    }
+
     await setStatus(scanId, "diagnosing");
     const heatmaps = env.mlEnabled
       ? await runDiagnostics(scanId)
@@ -102,6 +115,16 @@ async function runSegmentation(scanId) {
   });
 }
 
+async function runDiscSegmentation(scanId) {
+  const { DISC_MODEL, runSegmentation: bridge } = await import("./segmentationBridge.js");
+  const scan = await Scan.findById(scanId).lean();
+  return bridge({
+    imagePath: scan.originalPath,
+    outputPath: path.join(path.dirname(scan.originalPath), "mask.disc.json"),
+    model: DISC_MODEL,
+  });
+}
+
 async function runDiagnostics(scanId) {
   const { runAll } = await import("./diagnosisBridge.js");
   const scan = await Scan.findById(scanId).lean();
@@ -120,6 +143,7 @@ async function runDiagnostics(scanId) {
     maskPath: path.join(dir, "mask.json"),
     innerMaskPath: optional("mask.inner.json"),
     outerMaskPath: optional("mask.outer.json"),
+    discMaskPath: optional("mask.disc.json"),
     outputDir: dir,
   });
 }
@@ -202,6 +226,34 @@ async function stubDiagnostics() {
       },
       summary:
         "Stubbed run: all five bodies above a 0.90 height ratio, lowest 0.94 at L3.",
+      caveats: ["Placeholder output — ML_ENABLED is false, no measurement was made."],
+    },
+    {
+      condition: "disc_degeneration",
+      imagePath: "",
+      severity: "mild",
+      confidence: 0.84,
+      metrics: {
+        referenceHeightPx: 42.0,
+        minNormalisedHeight: 0.68,
+        discCount: 4,
+      },
+      summary:
+        "Stubbed run: mild disc space narrowing at L4-L5 (0.68x relative to tallest intact disc).",
+      caveats: ["Placeholder output — ML_ENABLED is false, no measurement was made."],
+    },
+    {
+      condition: "herniated_disc",
+      imagePath: "",
+      severity: "normal",
+      confidence: 0.80,
+      metrics: {
+        maxScore: 0.16,
+        maxProtrusionPx: 2.1,
+        discCount: 4,
+      },
+      summary:
+        "Stubbed run: no significant posterior disc protrusion or curvature irregularity (peak score 0.16).",
       caveats: ["Placeholder output — ML_ENABLED is false, no measurement was made."],
     },
   ];

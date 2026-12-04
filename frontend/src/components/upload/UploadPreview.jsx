@@ -13,7 +13,7 @@ import { formatBytes } from "@/lib/utils";
  * the backend applies the same rule, so this only mirrors it.
  */
 export function UploadPreview() {
-  const { pendingFile, pendingMask, clearPendingFile, devMode } = useDiagnosisStore();
+  const { pendingFile, pendingMask, pendingDiscMask, clearPendingFile, devMode } = useDiagnosisStore();
   const upload = useUploadScan();
   const [thumb, setThumb] = useState(null);
 
@@ -47,6 +47,11 @@ export function UploadPreview() {
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm text-ash-100">{pendingFile.name}</p>
           <p className="text-xs text-ash-500">{formatBytes(pendingFile.size)}</p>
+          {pendingDiscMask && (
+            <p className="truncate text-[0.7rem] text-ash-400">
+              Disc mask: {pendingDiscMask.name}
+            </p>
+          )}
         </div>
 
         <button
@@ -61,7 +66,13 @@ export function UploadPreview() {
       <Button
         className="w-full"
         disabled={upload.isPending || (devMode && !pendingMask)}
-        onClick={() => upload.mutate({ file: pendingFile, mask: devMode ? pendingMask : null })}
+        onClick={() =>
+          upload.mutate({
+            file: pendingFile,
+            mask: devMode ? pendingMask : null,
+            discMask: devMode ? pendingDiscMask : null,
+          })
+        }
       >
         {devMode ? <Play size={14} /> : <Sparkles size={14} />}
         {upload.isPending ? "Uploading…" : devMode ? "Analyze" : "Proceed"}

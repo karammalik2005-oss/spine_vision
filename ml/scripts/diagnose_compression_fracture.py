@@ -1,12 +1,15 @@
-"""Vertebral compression fracture from anterior/posterior height ratio.
+"""Vertebral compression fracture via Genant semiquantitative height ratios.
 
-For each vertebral body the anterior and posterior edge heights are measured
-from the true corner points of the polygon, and their ratio is graded. A wedged
-body — anterior height markedly shorter than posterior — is the classic sign of
-an anterior compression fracture.
+For each unclipped vertebral body, perpendicular anterior (Ha), middle (Hm), and
+posterior (Hp) column heights are measured in the vertebra's endplate-aligned
+frame (with automatic left/right facing detection). Each body is graded against
+Genant's (1993) 20% / 25% / 40% height-loss cutoffs using intra-vertebral
+wedging/biconcavity (Ha/Hp, Hm/Hp) and Eastell (1991) column-matched adjacent
+height references (Ha/adj_Ha, Hm/adj_Hm, Hp/adj_Hp, plus Ha/adj_Hp & Hm/adj_Hp
+at L1-L4) so wedge, biconcave, and uniform crush fractures are detected while
+physiological trapezoidal narrowing of L5 over the sacrum is not misread.
 
-Prefers the inner (vertebral body) contour set, matching how the measurement was
-prototyped, and falls back to whatever --mask provides.
+Prefers the inner (vertebral body) contour set, falling back to --mask.
 """
 
 import os
@@ -20,15 +23,19 @@ from utils import io_helpers as io  # noqa: E402
 
 CONDITION = "compression_fracture"
 
-# Anterior/posterior height ratio bands. The status strings are the prototype's
-# three labels; "Fracture" is split at Genant's 40% height-loss cut-off so the
-# dashboard badge can distinguish a moderate wedge from a severe collapse.
+# Genant (1993) Semiquantitative height reduction thresholds:
+#   Grade 0 (Normal):   <20% loss  (ratio >= 0.80)
+#   Grade 1 (Mild):     20-25% loss (0.75 <= ratio < 0.80)
+#   Grade 2 (Moderate): 25-40% loss (0.60 <= ratio < 0.75)
+#   Grade 3 (Severe):   >40% loss  (ratio < 0.60)
 BANDS = [
-    (0.90, "Normal", "normal", (0, 255, 0)),
-    (0.80, "Mild", "mild", (255, 255, 0)),
+    (0.80, "Normal", "normal", (0, 255, 0)),
+    (0.75, "Mild", "mild", (255, 255, 0)),
     (0.60, "Fracture", "moderate", (255, 140, 0)),
     (None, "Fracture", "severe", (255, 0, 0)),
 ]
+
+PLAUSIBLE_RATIO = (0.35, 1.60)
 
 
 def main():
@@ -41,87 +48,129 @@ def main():
     if not vertebrae:
         io.fail(CONDITION, args, "no vertebrae found in the segmentation mask")
 
+    facing = io.detect_facing(image, vertebrae)
+
     overlay = image.copy()
     scale = io.scale_for(image)
     radius = max(int(round(6 * scale)), 3)
     line = max(int(round(2.5 * scale)), 2)
 
-    levels, unmeasurable = [], []
-    # Raw ratios kept alongside the rounded ones that go into metrics: the
-    # caption and the per-vertebra labels must round the same value once, or a
-    # ratio like 0.9452 reads as 0.95 on the body and 0.94 in the caption.
-    raw_ratios = {}
-
+    valid, unmeasurable = [], []
     for vertebra in vertebrae:
-        points = vertebra["points"]
         label = vertebra["label"]
-
-        centre = io.centroid(points)
+        centre = io.centroid(vertebra["points"])
         if centre is None:
             unmeasurable.append(label)
             continue
-
-        # A body clipped by the edge of the frame has no complete anterior or
-        # posterior border to measure, so its ratio describes the crop.
         if vertebra["truncated"]:
             unmeasurable.append(label)
             io.draw_label(overlay, f"{label} clipped", centre + np.array([15, 0]),
                           (180, 180, 180), scale)
             continue
 
-        edges = corner_heights(points)
-        if edges is None:
-            # The corner picks collapsed onto one side — the polygon is too
-            # sparse or too irregular to give a real anterior/posterior pair.
-            # Reported as unmeasurable rather than graded, since a zero-height
-            # posterior edge would otherwise read as a total collapse.
+        frame = io.vertebra_frame(vertebra["points"], facing=facing)
+        if frame is None or frame["hp"] <= 0 or frame["ha"] <= 0:
             unmeasurable.append(label)
             io.draw_label(overlay, f"{label} n/a", centre + np.array([15, 0]),
                           (180, 180, 180), scale)
             continue
 
-        ant_height, post_height, left_top, left_bottom, right_top, right_bottom = edges
-        ratio = ant_height / post_height
-
-        if not PLAUSIBLE_RATIO[0] <= ratio <= PLAUSIBLE_RATIO[1]:
-            # Outside anatomic range: the outline is wrong, not the vertebra.
+        ap_ratio = frame["ha"] / frame["hp"]
+        if not PLAUSIBLE_RATIO[0] <= ap_ratio <= PLAUSIBLE_RATIO[1]:
             unmeasurable.append(label)
             io.draw_label(overlay, f"{label} n/a", centre + np.array([15, 0]),
                           (180, 180, 180), scale)
             continue
 
-        status, severity, color = classify(ratio)
-        height_loss = max(0.0, (1.0 - ratio) * 100.0)
+        valid.append({"label": label, "centre": centre, "frame": frame})
 
-        raw_ratios[label] = ratio
+    if not valid:
+        io.fail(CONDITION, args,
+                "no unclipped vertebra produced a usable anterior/posterior height pair")
+
+    levels, raw_ratios = [], {}
+    has = [v["frame"]["ha"] for v in valid]
+    hms = [v["frame"]["hm"] for v in valid]
+    hps = [v["frame"]["hp"] for v in valid]
+
+    for idx, item in enumerate(valid):
+        label = item["label"]
+        centre = item["centre"]
+        frame = item["frame"]
+
+        adj_a = [has[j] for j in range(len(valid)) if abs(j - idx) == 1]
+        adj_m = [hms[j] for j in range(len(valid)) if abs(j - idx) == 1]
+        adj_p = [hps[j] for j in range(len(valid)) if abs(j - idx) == 1]
+        ref_a = float(np.mean(adj_a)) if adj_a else frame["ha"]
+        ref_m = float(np.mean(adj_m)) if adj_m else frame["hm"]
+        ref_p = float(np.mean(adj_p)) if adj_p else frame["hp"]
+
+        r_ap = frame["ha"] / frame["hp"]
+        r_mp = frame["hm"] / frame["hp"]
+        r_col_a = frame["ha"] / ref_a
+        r_col_m = frame["hm"] / ref_m
+        r_col_p = frame["hp"] / ref_p
+
+        # Cross-compare anterior/middle to adjacent posterior height at L1-L4 so subtle
+        # wedge loss with mild posterior scalloping is caught; skip at L5 where normal
+        # lumbosacral trapezoidal wedging would falsely trigger against L4 Hp.
+        candidates = [r_ap, r_mp, r_col_a, r_col_m, r_col_p]
+        if label != "L5":
+            candidates.extend([frame["ha"] / ref_p, frame["hm"] / ref_p])
+
+        eff_ratio = float(min(candidates))
+        status, severity, color = classify(eff_ratio)
+        height_loss = max(0.0, (1.0 - eff_ratio) * 100.0)
+
+        morph = "none"
+        if status != "Normal":
+            ant_min = min(r_ap, r_col_a, frame["ha"] / ref_p if label != "L5" else r_col_a)
+            mid_min = min(r_mp, r_col_m, frame["hm"] / ref_p if label != "L5" else r_col_m)
+            if r_col_p < 0.80 and min(r_ap, r_mp) >= 0.85:
+                morph = "crush"
+            elif ant_min <= mid_min:
+                morph = "wedge"
+            else:
+                morph = "biconcave"
+
+        adj_min = min(r_col_a, r_col_m, r_col_p)
+        raw_ratios[label] = eff_ratio
         levels.append({
             "level": label,
-            "heightRatio": round(float(ratio), 3),
-            "anteriorHeightPx": round(float(ant_height), 1),
-            "posteriorHeightPx": round(float(post_height), 1),
-            "anteriorHeightLossPercent": round(float(height_loss), 1),
+            "heightRatio": round(eff_ratio, 3),
+            "apRatio": round(float(r_ap), 3),
+            "midRatio": round(float(r_mp), 3),
+            "adjacentRefRatio": round(float(adj_min), 3),
+            "anteriorHeightPx": round(float(frame["ha"]), 1),
+            "middleHeightPx": round(float(frame["hm"]), 1),
+            "posteriorHeightPx": round(float(frame["hp"]), 1),
+            "heightLossPercent": round(float(height_loss), 1),
+            "morphology": morph,
             "status": status,
             "severity": severity,
         })
 
-        cv2.line(overlay, tuple(left_top.astype(int)), tuple(left_bottom.astype(int)),
-                 (0, 255, 255), line, cv2.LINE_AA)   # anterior edge
-        cv2.line(overlay, tuple(right_top.astype(int)), tuple(right_bottom.astype(int)),
-                 (255, 0, 255), line, cv2.LINE_AA)   # posterior edge
-        cv2.circle(overlay, (int(centre[0]), int(centre[1])), radius, color, -1)
-        io.draw_label(overlay, f"{label} {ratio:.2f} ({status})",
-                      centre + np.array([radius + 10, 0]), color, scale)
+        ant_a, ant_b = frame["ant_line"]
+        post_a, post_b = frame["post_line"]
+        cv2.line(overlay, tuple(ant_a.astype(int)), tuple(ant_b.astype(int)),
+                 (0, 255, 255), line, cv2.LINE_AA)   # anterior height
+        cv2.line(overlay, tuple(post_a.astype(int)), tuple(post_b.astype(int)),
+                 (255, 0, 255), line, cv2.LINE_AA)   # posterior height
+        if morph == "biconcave":
+            mid_a, mid_b = frame["mid_line"]
+            cv2.line(overlay, tuple(mid_a.astype(int)), tuple(mid_b.astype(int)),
+                     (255, 255, 0), line, cv2.LINE_AA)
 
-    if not levels:
-        io.fail(CONDITION, args,
-                "no vertebra produced a usable anterior/posterior edge pair")
+        cv2.circle(overlay, (int(centre[0]), int(centre[1])), radius, color, -1)
+        io.draw_label(overlay, f"{label} {eff_ratio:.2f} ({status})",
+                      centre + np.array([radius + 10, 0]), color, scale)
 
     worst_level = min(levels, key=lambda entry: entry["heightRatio"])
     severity = io.worst([entry["severity"] for entry in levels])
 
     io.draw_title(
         overlay,
-        f"Min A/P ratio: {raw_ratios[worst_level['level']]:.2f} at {worst_level['level']} "
+        f"Min height ratio: {raw_ratios[worst_level['level']]:.2f} at {worst_level['level']} "
         f"({worst_level['status']})",
         scale,
     )
@@ -130,23 +179,19 @@ def main():
     # --- report ------------------------------------------------------------ #
     abnormal = [entry for entry in levels if entry["status"] != "Normal"]
     caveats = [
-        "Heights are measured between the corner points of the segmented "
-        "polygon, so an imprecise segmentation shifts the ratio directly.",
-        "The anterior edge is taken as the left side of the image. This assumes "
-        "a lateral projection with the patient facing image left; a flipped or "
-        "AP radiograph would invert the anterior/posterior assignment and make "
-        "the ratio meaningless.",
-        "A wedged vertebra is not specific to acute fracture — it also occurs "
-        "with old healed fractures, congenital variants and osteoporotic "
-        "remodelling, none of which this measurement can distinguish.",
+        "Column heights (anterior, middle, posterior) are measured perpendicular to "
+        "the vertebra's endplate axis from the segmented polygon.",
+        f"Projection orientation was auto-detected as {facing}-facing.",
+        "A reduced height ratio is not specific to acute fracture — it also occurs "
+        "with old healed osteoporotic fractures, Schmorl's nodes, and degenerative "
+        "remodelling.",
         "Ratios are computed in image pixels with no DICOM spacing applied.",
     ]
     if unmeasurable:
         caveats.append(
             f"{len(unmeasurable)} vertebra(e) ({', '.join(unmeasurable)}) could not "
-            "be measured — clipped by the edge of the image, or the outline gave an "
-            "anatomically impossible ratio — and are excluded. They have NOT been "
-            "assessed for fracture."
+            "be measured — clipped by the edge of the image or implausible outline — "
+            "and were excluded from fracture grading."
         )
 
     io.emit({
@@ -156,133 +201,60 @@ def main():
         "confidence": round(confidence(vertebrae, levels), 3),
         "measurable": True,
         "metrics": {
-            "measurement": "Anterior/posterior vertebral body height ratio, from "
-                           "the polygon's corner points",
-            "units": "ratio (anterior height / posterior height)",
-            "gradingScale": ">0.90 Normal, 0.80-0.90 Mild, 0.60-0.80 Fracture "
-                            "(moderate wedging), <0.60 Fracture (severe wedging)",
+            "measurement": "Genant/Eastell semiquantitative height ratios (intra-vertebral "
+                           "Ha/Hp, Hm/Hp and column-matched adjacent Ha/adj_Ha, Hm/adj_Hm, "
+                           "Hp/adj_Hp, plus L1-L4 Ha/adj_Hp & Hm/adj_Hp)",
+            "units": "ratio (minimum column height / reference posterior height)",
+            "detectedFacing": facing,
+            "gradingScale": ">=0.80 Normal (<20% loss, Genant 0), "
+                            "0.75-0.80 Mild (20-25% loss, Genant 1), "
+                            "0.60-0.75 Fracture (25-40% loss, Genant 2 moderate), "
+                            "<0.60 Fracture (>40% loss, Genant 3 severe)",
             "levelsMeasured": len(levels),
             "levelsUnmeasurable": unmeasurable,
             "worstLevel": worst_level["level"],
             "worstHeightRatio": worst_level["heightRatio"],
-            "worstHeightLossPercent": worst_level["anteriorHeightLossPercent"],
+            "worstHeightLossPercent": worst_level["heightLossPercent"],
             "abnormalLevels": [entry["level"] for entry in abnormal],
             "perLevel": levels,
         },
-        "summary": summarize(levels, abnormal, worst_level),
+        "summary": summarize(levels, abnormal, worst_level, facing),
         "caveats": caveats,
     })
 
 
-# Fraction of the body's width treated as the anterior and posterior edge bands.
-EDGE_BAND = 0.25
-
-# A real vertebral body stays within these ratios even when badly wedged.
-# Anything outside means the outline is not describing a whole vertebra.
-PLAUSIBLE_RATIO = (0.40, 1.40)
-
-
-def corner_heights(points):
-    """Anterior and posterior edge heights from the polygon's corner points.
-
-    Vertebrae are tilted by the lordotic curve, so the anterior and posterior
-    borders are not vertical in image space. The polygon is first rotated into
-    its own frame — the axis of its minimum-area rectangle, i.e. the endplate
-    direction — and the leftmost and rightmost bands are taken there. Each
-    band's topmost and bottommost points are that border's corners.
-
-    Two simpler rules both fail on real traced contours:
-
-    * The two globally highest and two globally lowest points (correct only for
-      a 4-corner polygon) land next to each other on the same corner, so both
-      borders collapse onto the same diagonal and every ratio reads near 1.00.
-    * A band taken on unrotated x loses the lower corner of a steeply tilted
-      body, which shortens one border and inflates the ratio.
-
-    Distances are Euclidean on the original points, so the rotation only decides
-    which corners are picked. Returns ``None`` if a band is too sparse.
-    """
-    centre = points.mean(axis=0)
-    angle = np.radians(_endplate_angle(points))
-    cos, sin = np.cos(-angle), np.sin(-angle)
-    centred = points - centre
-    # x along the endplate (anterior-posterior), y along the body's height.
-    local_x = centred[:, 0] * cos - centred[:, 1] * sin
-    local_y = centred[:, 0] * sin + centred[:, 1] * cos
-
-    x_min, x_max = local_x.min(), local_x.max()
-    width = x_max - x_min
-    if width <= 0:
-        return None
-
-    band = width * EDGE_BAND
-    anterior = np.flatnonzero(local_x <= x_min + band)
-    posterior = np.flatnonzero(local_x >= x_max - band)
-    if len(anterior) < 2 or len(posterior) < 2:
-        return None
-
-    left_top = points[anterior[np.argmin(local_y[anterior])]]
-    left_bottom = points[anterior[np.argmax(local_y[anterior])]]
-    right_top = points[posterior[np.argmin(local_y[posterior])]]
-    right_bottom = points[posterior[np.argmax(local_y[posterior])]]
-
-    ant_height = float(np.linalg.norm(left_top - left_bottom))
-    post_height = float(np.linalg.norm(right_top - right_bottom))
-    if ant_height == 0 or post_height == 0:
-        return None
-
-    return ant_height, post_height, left_top, left_bottom, right_top, right_bottom
-
-
-def _endplate_angle(points):
-    """Tilt of the vertebral body, in degrees, from its minimum-area rectangle.
-
-    Normalised to (-45, 45]: of the rectangle's two edge directions this picks
-    the one nearer horizontal, which on a lateral view is the endplate.
-    """
-    angle = cv2.minAreaRect(points.astype(np.float32))[2]
-    angle = (angle + 45.0) % 90.0 - 45.0
-    return angle
-
-
 def classify(ratio):
     for limit, status, severity, color in BANDS[:-1]:
-        if ratio > limit:
+        if ratio >= limit:
             return status, severity, color
     _, status, severity, color = BANDS[-1]
     return status, severity, color
 
 
-def summarize(levels, abnormal, worst_level):
+def summarize(levels, abnormal, worst_level, facing):
     if not abnormal:
         return (
-            f"All {len(levels)} measured vertebral bodies had an anterior/posterior "
-            f"height ratio above 0.90. The lowest was "
-            f"{worst_level['heightRatio']:.2f} at {worst_level['level']}, within the "
-            "normal band, with no wedging detected."
+            f"All {len(levels)} measured vertebral bodies ({facing}-facing) stayed "
+            f"within Genant's normal height band (>=0.80; <20% loss). The lowest "
+            f"height ratio was {worst_level['heightRatio']:.2f} at "
+            f"{worst_level['level']}, with no compression fracture detected."
         )
 
     described = ", ".join(
         f"{entry['level']} ratio {entry['heightRatio']:.2f} "
-        f"({entry['anteriorHeightLossPercent']:.0f}% anterior height loss, "
-        f"{entry['status']})"
+        f"({entry['heightLossPercent']:.0f}% height loss, {entry['morphology']} {entry['status']})"
         for entry in abnormal
     )
     return (
-        f"{len(abnormal)} of {len(levels)} measured vertebral bodies fell below the "
-        f"0.90 height-ratio threshold: {described}. The most wedged is "
-        f"{worst_level['level']} at a ratio of {worst_level['heightRatio']:.2f}, "
-        f"i.e. {worst_level['anteriorHeightLossPercent']:.0f}% less anterior height "
-        "than posterior."
+        f"{len(abnormal)} of {len(levels)} measured vertebral bodies fell below "
+        f"Genant's 0.80 height-ratio threshold ({facing}-facing): {described}. "
+        f"The most deformed is {worst_level['level']} at a ratio of "
+        f"{worst_level['heightRatio']:.2f} ({worst_level['heightLossPercent']:.0f}% height loss)."
     )
 
 
 def confidence(vertebrae, levels):
-    """Measurement quality, not model probability.
-
-    Corner picking needs a reasonably dense polygon, and the score drops when
-    vertebrae had to be skipped.
-    """
+    """Measurement quality, not model probability."""
     coverage = len(levels) / max(len(vertebrae), 1)
     density = np.mean([min(len(v["points"]) / 8.0, 1.0) for v in vertebrae])
     return 0.4 + 0.35 * coverage + 0.25 * float(density)

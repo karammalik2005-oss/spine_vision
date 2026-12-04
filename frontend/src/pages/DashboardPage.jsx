@@ -89,7 +89,11 @@ export default function DashboardPage() {
                   {loadingResult || !result ? (
                     <Skeleton className="h-72 w-full" />
                   ) : (
-                    <OriginalXray src={result.originalUrl} maskJson={result.maskJson} />
+                    <OriginalXray
+                      src={result.originalUrl}
+                      maskJson={result.maskJson}
+                      discMaskJson={result.discMaskJson}
+                    />
                   )}
                 </CardBody>
               </Card>

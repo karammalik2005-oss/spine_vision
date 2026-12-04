@@ -52,6 +52,10 @@ export const env = {
   // The checkpoint is git-ignored, so a hosted instance has to fetch it on
   // boot. Unset locally, where the file is already on disk.
   segmentationWeightsUrl: process.env.SEGMENTATION_WEIGHTS_URL || null,
+  // Stage 2b: automatic disc-gap (G1–G4) segmentation. Falls back gracefully if
+  // trained disc_gap.pt weights are not yet installed.
+  discSegmentationEnabled: process.env.DISC_SEGMENTATION_ENABLED !== "false",
+  discSegmentationWeights: process.env.DISC_SEGMENTATION_WEIGHTS ?? "models/disc_gap.pt",
 
   openaiApiKey: process.env.OPENAI_API_KEY || null,
   openaiModel: process.env.OPENAI_MODEL ?? "gpt-4o",

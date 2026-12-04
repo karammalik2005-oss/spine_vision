@@ -13,7 +13,7 @@ export function Loader({ label = "Loading", className }) {
 export function Skeleton({ className }) {
   return (
     <div className={cn("relative overflow-hidden rounded-md bg-ink-800", className)}>
-      <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/[0.04] to-transparent" />
+      <div className="absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-black/[0.05] to-transparent dark:via-white/[0.04]" />
     </div>
   );
 }

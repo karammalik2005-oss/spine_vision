@@ -82,7 +82,8 @@ export function SpineBackdrop({ src = "/media/Spin.mp4", className }) {
             bare
             pingPong={false}
             className={cn(
-              "h-[100vh] w-[min(96vw,1200px)] opacity-60 blur-[5px]",
+              "h-[100vh] w-[min(96vw,1200px)] opacity-55 blur-[5px] transition-[filter,opacity] duration-500 ease-out",
+              "invert contrast-[1.06] mix-blend-multiply dark:opacity-60 dark:invert-0 dark:contrast-100 dark:mix-blend-normal",
               "[mask-image:radial-gradient(closest-side,black_65%,transparent_100%)]",
               "[-webkit-mask-image:radial-gradient(closest-side,black_65%,transparent_100%)]"
             )}
@@ -90,7 +91,7 @@ export function SpineBackdrop({ src = "/media/Spin.mp4", className }) {
         </div>
       </div>
 
-      <div className="absolute inset-0 bg-black/35" />
+      <div className="absolute inset-0 bg-white/30 transition-colors duration-500 dark:bg-black/35" />
     </div>
   );
 }

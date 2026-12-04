@@ -98,12 +98,12 @@ export function AskDock({ scanId }) {
       <div
         onClick={closeAsk}
         aria-hidden
-        className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
+        className="fixed inset-0 z-30 bg-black/35 backdrop-blur-sm dark:bg-black/60 lg:hidden"
       />
 
       <aside
         aria-label="Scan assistant"
-        className="fixed bottom-0 right-0 top-14 z-40 flex w-full flex-col border-l border-ink-600 bg-ink-900 sm:w-[24rem]"
+        className="fixed bottom-0 right-0 top-14 z-40 flex w-full flex-col border-l border-ink-600 bg-ink-900 shadow-xl sm:w-[24rem] lg:shadow-none"
       >
         <header className="flex shrink-0 items-center justify-between border-b border-ink-600 px-4 py-3">
           <div className="flex items-center gap-2">

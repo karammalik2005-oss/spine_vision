@@ -27,7 +27,7 @@ export function DiagnosisStepper({ status = "uploaded" }) {
                 aria-hidden
                 className={cn(
                   "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[0.65rem]",
-                  done && "border-ash-300 bg-ash-300 text-black",
+                  done && "border-ash-300 bg-ash-300 text-contrast",
                   active && "border-ash-300 text-ash-100 animate-pulse-ring",
                   !done && !active && "border-ink-600 text-ash-500",
                   failed && index === activeIndex && "border-ash-200 text-ash-100"

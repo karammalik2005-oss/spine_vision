@@ -53,7 +53,7 @@ export function LoginForm() {
 
       <p className="text-center text-sm text-ash-500">
         Don't have an account?{" "}
-        <Link to="/register" className="text-ash-200 underline underline-offset-4 hover:text-white">
+        <Link to="/register" className="text-ash-200 underline underline-offset-4 hover:text-strong">
           Register →
         </Link>
       </p>

@@ -15,6 +15,13 @@ export const DEFAULT_MODEL = {
   // Ultralytics writes its checkpoint as best.pt. SEGMENTATION_WEIGHTS
   // overrides it so swapping in a retrained model is config, not code.
   weights: env.segmentationWeights,
+  extraArgs: ["--mode", "vertebrae"],
+};
+
+export const DISC_MODEL = {
+  script: "segment.py",
+  weights: env.discSegmentationWeights,
+  extraArgs: ["--mode", "disc"],
 };
 
 /**
@@ -34,6 +41,7 @@ export async function runSegmentation({ imagePath, outputPath, model = DEFAULT_M
       outputPath,
       "--weights",
       path.resolve(env.mlDir, model.weights),
+      ...(model.extraArgs ?? []),
     ],
     {
       // Loading torch and the weights dominates the runtime; inference itself

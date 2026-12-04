@@ -10,6 +10,7 @@ const heatmapSchema = new mongoose.Schema(
       default: "normal",
     },
     confidence: { type: Number, min: 0, max: 1 },
+    measurable: { type: Boolean, default: true },
     // Structured measurements from the diagnostic script, and the plain-language
     // sentences the report prompt is built from. Mixed because each condition
     // measures something different — a slip percentage is not a height ratio.
@@ -47,6 +48,9 @@ const scanSchema = new mongoose.Schema(
     // segment.py produces the mask.
     maskSource: { type: String, enum: ["user", "model"], default: "model" },
     maskName: { type: String, default: null },
+    discMaskJson: { type: mongoose.Schema.Types.Mixed, default: null },
+    discMaskSource: { type: String, enum: ["user", "model"], default: "model" },
+    discMaskName: { type: String, default: null },
     heatmaps: [heatmapSchema],
     reportMarkdown: { type: String, default: null },
     // Report variants keyed by audience ("patient", "clinician"), and overlay

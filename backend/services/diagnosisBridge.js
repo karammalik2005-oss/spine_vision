@@ -31,6 +31,16 @@ export const DIAGNOSTIC_SCRIPTS = [
     conditionName: "compression_fracture",
     prefersMask: "inner",
   },
+  {
+    scriptPath: "scripts/diagnose_disc_degeneration.py",
+    conditionName: "disc_degeneration",
+    prefersMask: "disc",
+  },
+  {
+    scriptPath: "scripts/diagnose_herniated_disc.py",
+    conditionName: "herniated_disc",
+    prefersMask: "disc",
+  },
 ];
 
 /** A script that hangs must not hold the whole pipeline open. */
@@ -45,16 +55,18 @@ const SCRIPT_TIMEOUT_MS = Number(process.env.ML_SCRIPT_TIMEOUT_MS ?? 120_000);
  *   maskPath: string,
  *   innerMaskPath?: string,
  *   outerMaskPath?: string,
+ *   discMaskPath?: string,
  *   outputDir: string,
  * }} options
  * @returns {Promise<Array<{condition: string, imagePath: string, severity: string,
- *   confidence?: number, metrics?: object, summary?: string, caveats?: string[]}>>}
+ *   confidence?: number, measurable?: boolean, metrics?: object, summary?: string, caveats?: string[]}>>}
  */
 export async function runAll({
   imagePath,
   maskPath,
   innerMaskPath,
   outerMaskPath,
+  discMaskPath,
   outputDir,
 }) {
   const results = [];
@@ -69,6 +81,7 @@ export async function runAll({
     ];
     if (innerMaskPath) args.push("--mask-inner", innerMaskPath);
     if (outerMaskPath) args.push("--mask-outer", outerMaskPath);
+    if (discMaskPath) args.push("--mask-disc", discMaskPath);
 
     try {
       const { stdout, stderr } = await run(env.pythonPath, args, {
@@ -95,6 +108,7 @@ export async function runAll({
         imagePath: overlayPath,
         severity: parsed.severity ?? "normal",
         confidence: parsed.confidence,
+        measurable: parsed.measurable ?? true,
         metrics: parsed.metrics ?? null,
         summary: parsed.summary ?? null,
         caveats: parsed.caveats ?? [],

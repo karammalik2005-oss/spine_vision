@@ -124,12 +124,15 @@ export function buildFindingsBlock(findings, { condition } = {}) {
     : findings;
 
   const blocks = selected.map((finding) => {
+    const measurable = finding.measurable !== false;
     const lines = [
       `### ${titleize(finding.condition)}`,
-      `- Severity band: ${finding.severity}`,
+      measurable
+        ? `- Severity band: ${finding.severity}`
+        : "- Status: not measurable (no measurement made — do not treat as normal)",
     ];
 
-    if (typeof finding.confidence === "number") {
+    if (measurable && typeof finding.confidence === "number") {
       lines.push(`- Measurement quality: ${(finding.confidence * 100).toFixed(0)}%`);
     }
     if (finding.summary) {

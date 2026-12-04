@@ -4,28 +4,29 @@ import { Layers, Minus, Plus, RefreshCw } from "lucide-react";
 import { AuthedImage } from "@/components/common/AuthedImage";
 import { useDiagnosisStore } from "@/stores/diagnosisStore";
 import { cn } from "@/lib/utils";
-import { parseMaskVertebrae } from "@/lib/mask";
+import { parseMaskOverlay } from "@/lib/mask";
 
-/** Draw the segmentation polygons over the X-ray on a matching-size canvas. */
-function MaskOverlay({ maskJson, size, naturalSize }) {
+/** Draw vertebra and optional disc-gap polygons over the X-ray on a canvas. */
+function MaskOverlay({ maskJson, discMaskJson, size, naturalSize }) {
   const canvasRef = useRef(null);
 
-  // Whatever format the mask arrived in, this yields 0-1 coordinates.
-  const vertebrae = useMemo(
-    () => parseMaskVertebrae(maskJson, naturalSize),
-    [maskJson, naturalSize]
+  // Whatever format the masks arrived in, this yields 0-1 coordinates.
+  const polygons = useMemo(
+    () => parseMaskOverlay(maskJson, discMaskJson, naturalSize),
+    [maskJson, discMaskJson, naturalSize]
   );
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !vertebrae.length || !size.width) return;
+    if (!canvas || !polygons.length || !size.width) return;
 
     canvas.width = size.width;
     canvas.height = size.height;
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    vertebrae.forEach(({ label, polygon }) => {
+    polygons.forEach(({ kind, label, polygon }) => {
+      const isDisc = kind === "disc";
       ctx.beginPath();
       polygon.forEach(([x, y], i) => {
         const px = x * canvas.width;
@@ -33,21 +34,23 @@ function MaskOverlay({ maskJson, size, naturalSize }) {
         i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
       });
       ctx.closePath();
-      ctx.fillStyle = "rgba(220, 220, 220, 0.14)";
-      ctx.strokeStyle = "rgba(230, 230, 230, 0.75)";
+      ctx.fillStyle = isDisc ? "rgba(56, 189, 248, 0.18)" : "rgba(220, 220, 220, 0.14)";
+      ctx.strokeStyle = isDisc ? "rgba(56, 189, 248, 0.85)" : "rgba(230, 230, 230, 0.75)";
       ctx.lineWidth = 1.25;
       ctx.fill();
       ctx.stroke();
 
-      // Label to the left of the body's leftmost point, vertically centred.
-      const left = Math.min(...polygon.map(([x]) => x));
+      // Vertebra labels sit to the left; disc labels sit to the right so they don't overlap.
+      const edgeX = isDisc
+        ? Math.max(...polygon.map(([x]) => x)) * canvas.width + 6
+        : Math.min(...polygon.map(([x]) => x)) * canvas.width - 6;
       const middle = polygon.reduce((total, [, y]) => total + y, 0) / polygon.length;
-      ctx.fillStyle = "rgba(240, 240, 240, 0.9)";
+      ctx.fillStyle = isDisc ? "rgba(125, 211, 252, 0.95)" : "rgba(240, 240, 240, 0.9)";
       ctx.font = "11px ui-sans-serif, system-ui";
-      ctx.textAlign = "right";
-      ctx.fillText(label, left * canvas.width - 6, middle * canvas.height + 4);
+      ctx.textAlign = isDisc ? "left" : "right";
+      ctx.fillText(label, edgeX, middle * canvas.height + 4);
     });
-  }, [vertebrae, size]);
+  }, [polygons, size]);
 
   return (
     <canvas
@@ -60,9 +63,9 @@ function MaskOverlay({ maskJson, size, naturalSize }) {
 
 /**
  * Zoomable / pannable X-ray viewer with a toggleable mask overlay.
- * @param {{ src: string, maskJson?: object }} props
+ * @param {{ src: string, maskJson?: object, discMaskJson?: object }} props
  */
-export function OriginalXray({ src, maskJson }) {
+export function OriginalXray({ src, maskJson, discMaskJson }) {
   const { showMask, toggleMask } = useDiagnosisStore();
   const imgRef = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -135,6 +138,7 @@ export function OriginalXray({ src, maskJson }) {
                 {showMask && (
                   <MaskOverlay
                     maskJson={maskJson}
+                    discMaskJson={discMaskJson}
                     size={size}
                     naturalSize={naturalSize}
                   />

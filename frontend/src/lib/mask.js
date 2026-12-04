@@ -15,59 +15,106 @@
  * @param {{ width: number, height: number }} [fallbackSize] natural image size
  * @returns {Array<{ label: string, polygon: Array<[number, number]> }>}
  */
+const VERTEBRA_LEVELS = ["L1", "L2", "L3", "L4", "L5"];
+const DISC_LEVELS = ["G1", "G2", "G3", "G4", "G5"];
+const GENERIC_VERTEBRA = new Set(["vertebra", "vertebrae", "spine", "vertebral_body", "body"]);
+const GENERIC_DISC = new Set(["disc", "discs", "disk", "disks", "ivd", "gap", "intervertebral_disc"]);
+
 export function parseMaskVertebrae(maskJson, fallbackSize) {
-  if (!maskJson) return [];
+  return parseMaskOverlay(maskJson, null, fallbackSize).filter((e) => e.kind === "vertebra");
+}
 
-  const source = sourceSize(maskJson, fallbackSize);
-  const raw = extractPolygons(maskJson);
+/**
+ * Parse both vertebrae and intervertebral disc polygons from optional primary
+ * (`maskJson`) and disc-gap (`discMaskJson`) JSON payloads into normalised 0–1
+ * polygons ready for canvas rendering.
+ */
+export function parseMaskOverlay(maskJson, discMaskJson, fallbackSize) {
+  const fromPrimary = extractTyped(maskJson, fallbackSize, { defaultKind: "vertebra" });
+  const fromDisc = extractTyped(discMaskJson, fallbackSize, { defaultKind: "disc", forceDisc: true });
 
-  const vertebrae = raw
-    .map(({ label, points }) => ({ label, polygon: toPairs(points) }))
-    .filter((entry) => entry.polygon.length >= 3)
-    .map((entry) => ({ ...entry, polygon: normalise(entry.polygon, source) }));
+  const vertebrae = labelGroup(
+    fromPrimary.filter((e) => e.kind === "vertebra"),
+    VERTEBRA_LEVELS,
+    "V",
+    [VERTEBRA_LEVELS.length]
+  );
+  const discs = labelGroup(
+    [...fromPrimary.filter((e) => e.kind === "disc"), ...fromDisc],
+    DISC_LEVELS,
+    "G",
+    [4, 5]
+  );
 
-  // Superior to inferior, so unlabelled masks can be named by position.
-  vertebrae.sort((a, b) => meanY(a.polygon) - meanY(b.polygon));
+  return [...vertebrae, ...discs];
+}
 
-  const levels = ["L1", "L2", "L3", "L4", "L5"];
-  return vertebrae.map((entry, index) => ({
+function labelGroup(entries, defaultLevels, prefix, validLengths) {
+  const sorted = [...entries].sort((a, b) => meanY(a.polygon) - meanY(b.polygon));
+  const useDefault = validLengths.includes(sorted.length) && sorted.length <= defaultLevels.length;
+  return sorted.map((entry, index) => ({
     ...entry,
-    label:
-      entry.label ||
-      (vertebrae.length === levels.length ? levels[index] : `V${index + 1}`),
+    label: entry.label || (useDefault ? defaultLevels[index] : `${prefix}${index + 1}`),
   }));
 }
 
-function extractPolygons(maskJson) {
+function extractTyped(maskJson, fallbackSize, { defaultKind, forceDisc = false }) {
+  if (!maskJson) return [];
+  const source = sourceSize(maskJson, fallbackSize);
+  const raw = [];
+
   if (maskJson.annotations?.length) {
     const categories = Object.fromEntries(
       (maskJson.categories ?? []).map((category) => [category.id, category.name ?? ""])
     );
-    return maskJson.annotations
-      .filter((annotation) => annotation?.segmentation?.[0]?.length >= 6)
-      .map((annotation) => ({
-        label: cleanLabel(annotation.label || categories[annotation.category_id]),
+    for (const annotation of maskJson.annotations) {
+      if (!(annotation?.segmentation?.[0]?.length >= 6)) continue;
+      const rawName = annotation.label || categories[annotation.category_id];
+      const classified = classifyLabel(rawName, defaultKind);
+      raw.push({
+        kind: forceDisc ? "disc" : classified.kind,
+        label: forceDisc && classified.kind === "vertebra" ? "" : classified.label,
         points: annotation.segmentation[0],
-      }));
+      });
+    }
+  } else {
+    for (const vertebra of maskJson.vertebrae ?? []) {
+      const classified = classifyLabel(vertebra.label, "vertebra");
+      raw.push({
+        kind: forceDisc ? "disc" : "vertebra",
+        label: forceDisc ? "" : classified.label,
+        points: vertebra.polygon ?? [],
+      });
+    }
+    for (const disc of maskJson.discs ?? []) {
+      const classified = classifyLabel(disc.label, "disc");
+      raw.push({ kind: "disc", label: classified.label, points: disc.polygon ?? [] });
+    }
   }
 
-  if (maskJson.vertebrae?.length) {
-    return maskJson.vertebrae.map((vertebra) => ({
-      label: cleanLabel(vertebra.label),
-      points: vertebra.polygon ?? [],
-    }));
-  }
-
-  return [];
+  return raw
+    .map(({ kind, label, points }) => ({ kind, label, polygon: toPairs(points) }))
+    .filter((entry) => entry.polygon.length >= 3)
+    .map((entry) => ({ ...entry, polygon: normalise(entry.polygon, source) }));
 }
 
-/** A category named "vertebra" is not a level; "l3" is, but wants upper case. */
-function cleanLabel(label) {
-  const value = String(label ?? "").trim();
-  if (!value || ["vertebra", "vertebrae", "spine"].includes(value.toLowerCase())) {
-    return "";
+function classifyLabel(rawLabel, fallbackKind) {
+  const value = String(rawLabel ?? "").trim();
+  const low = value.toLowerCase();
+  if (!low) return { kind: fallbackKind, label: "" };
+  if (GENERIC_VERTEBRA.has(low)) return { kind: "vertebra", label: "" };
+  if (GENERIC_DISC.has(low)) return { kind: "disc", label: "" };
+
+  const discPair = low.match(/^([lts]\d+)\s*[-_/]\s*([lts]\d+)$/);
+  if (discPair) {
+    return { kind: "disc", label: `${discPair[1].toUpperCase()}-${discPair[2].toUpperCase()}` };
   }
-  return /^[lts]\d+$/i.test(value) ? value.toUpperCase() : value;
+  if (/^[gd]\d+$/i.test(low)) return { kind: "disc", label: low.toUpperCase() };
+  if (/^[lts]\d+$/i.test(low)) return { kind: "vertebra", label: value.toUpperCase() };
+  if (low.includes("disc") || low.includes("disk") || low.includes("ivd") || low.includes("gap")) {
+    return { kind: "disc", label: value };
+  }
+  return { kind: fallbackKind, label: value };
 }
 
 /** Accepts both [[x, y], ...] and the COCO flat [x, y, x, y, ...]. */

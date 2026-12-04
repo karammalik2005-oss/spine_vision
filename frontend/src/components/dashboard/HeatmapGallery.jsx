@@ -41,7 +41,7 @@ export function HeatmapGallery({ heatmaps = [], scanId }) {
                 src={heatmap.imageUrl}
                 alt={`${titleize(heatmap.condition)} diagnostic overlay`}
                 loading="lazy"
-                className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100"
+                className="h-full w-full object-cover opacity-95 transition-opacity group-hover:opacity-100 dark:opacity-80"
               />
             </div>
             <div className="min-w-0 space-y-1.5 p-2.5">
@@ -49,8 +49,12 @@ export function HeatmapGallery({ heatmaps = [], scanId }) {
                   pushing the badge and quality figure out of a narrow tile. */}
               <p className="truncate text-xs text-ash-200">{titleize(heatmap.condition)}</p>
               <div className="flex min-w-0 items-center justify-between gap-2">
-                <Badge severity={heatmap.severity}>{heatmap.severity}</Badge>
-                {typeof heatmap.confidence === "number" && (
+                {heatmap.measurable === false ? (
+                  <Badge>not measurable</Badge>
+                ) : (
+                  <Badge severity={heatmap.severity}>{heatmap.severity}</Badge>
+                )}
+                {heatmap.measurable !== false && typeof heatmap.confidence === "number" && (
                   <span
                     className="shrink-0 font-mono text-[0.65rem] text-ash-500"
                     title="Measurement quality — how reliable the geometry was, not the probability of a condition"
@@ -156,7 +160,7 @@ function HeatmapDetail({ heatmap, scanId }) {
       )}
 
       {heatmap.caveats?.length > 0 && (
-        <details className="rounded-md border border-ink-600 bg-ink-900 p-3">
+        <details className="rounded-md border border-ink-600 bg-ink-850 p-3">
           <summary className="cursor-pointer text-xs text-ash-400">
             How this was measured ({heatmap.caveats.length} limitations)
           </summary>

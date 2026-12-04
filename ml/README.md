@@ -63,10 +63,11 @@ python3 ml/scripts/<script>.py \
 prompt from. The model is instructed to use no number that does not appear
 there, so anything a script does not report cannot end up in the report.
 
-**`confidence` is not a probability.** These scripts are geometric — there is no
-classifier. The value scores how much the measurement can be trusted: how many
-vertebrae were segmented, how well-formed their polygons were, how well the
-curve fitted. The dashboard labels it "measurement quality" for that reason.
+**`confidence` is not a diagnostic probability.** It scores how much the underlying
+segmentation geometry can be trusted: how many vertebrae were segmented, how
+well-formed their outlines were, and how cleanly the spinal curve fitted. (Model
+probability fields such as `hypolordosisModelProb` and `spondylolisthesisModelProb`
+are reported explicitly inside `metrics`.)
 
 ## Mask formats
 
@@ -89,9 +90,9 @@ wants; otherwise everything falls back to `mask.json`.
 
 | Script | Condition | Measures |
 | --- | --- | --- |
-| `scripts/diagnose_lordosis.py` | `lordosis` | Tangent difference of a quadratic fitted through vertebral centroids — a Cobb-like curvature index. Prefers the outer contours. |
-| `scripts/diagnose_spondylolisthesis.py` | `spondylolisthesis` | Horizontal centroid offset between adjacent bodies as a % of the upper body's width, graded on Meyerding. Prefers inner. |
-| `scripts/diagnose_compression_fracture.py` | `compression_fracture` | Anterior/posterior height ratio from the polygon's corner points. Prefers inner. |
+| `scripts/diagnose_lordosis.py` | `lordosis` | Endplate Cobb + Chen/Harrison centroid-spline Curvature-6 LogReg+MLP (`models/lordosis_classifier.json`) with >48° hyperlordosis band. Prefers outer contours. |
+| `scripts/diagnose_spondylolisthesis.py` | `spondylolisthesis` | Mid-disc posterior-wall offset (Meyerding) + `SoftArgmaxCornerNet` L5–S1 junction (`models/s1_softargmax.pt`) + pure focal-translation GBDT/MLP ensemble (`models/spond_classifier.json`). Prefers inner contours. |
+| `scripts/diagnose_compression_fracture.py` | `compression_fracture` | Column-matched Genant/Eastell vertebral height morphometry (`Ha/adj_Ha`, `Hm/adj_Hm`, `Hp/adj_Hp`). Prefers inner contours. |
 
 Adding a fourth is a new file here plus one entry in
 `backend/services/diagnosisBridge.js` → `DIAGNOSTIC_SCRIPTS`.

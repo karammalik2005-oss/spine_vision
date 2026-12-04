@@ -21,10 +21,18 @@ const ALLOWED_MASK = new Set([
   "application/octet-stream",
 ]);
 
+const MASK_FILENAMES = {
+  mask: "mask.json",
+  discMask: "mask.disc.json",
+};
+
+const MASK_FIELDS = new Set(Object.keys(MASK_FILENAMES));
+
 /**
- * Files land in uploads/{userId}/{scanId}/ as original.{ext} and mask.json.
- * The scanId is minted here so the path is known before the Scan document is
- * created, and only once — both files share the same directory.
+ * Files land in uploads/{userId}/{scanId}/ as original.{ext}, mask.json, and
+ * optionally mask.disc.json. The scanId is minted here so the path is known
+ * before the Scan document is created, and only once — all files share the
+ * same directory.
  */
 const storage = multer.diskStorage({
   destination(req, _file, cb) {
@@ -36,20 +44,22 @@ const storage = multer.diskStorage({
     }
   },
   filename(_req, file, cb) {
-    cb(null, file.fieldname === "mask" ? "mask.json" : `original${extensionOf(file.originalname)}`);
+    if (MASK_FILENAMES[file.fieldname]) {
+      return cb(null, MASK_FILENAMES[file.fieldname]);
+    }
+    cb(null, `original${extensionOf(file.originalname)}`);
   },
 });
 
 /**
- * Accepts the X-ray and, alongside it, the segmentation mask the user supplies.
- * The mask is a separate field rather than a second image because automatic
- * segmentation is not available yet — see pipelineRunner.
+ * Accepts the X-ray and optional/manual JSON segmentation masks (vertebrae
+ * and/or intervertebral disc gaps).
  */
 export const uploadScanFiles = multer({
   storage,
   limits: { fileSize: env.maxUploadBytes },
   fileFilter(_req, file, cb) {
-    if (file.fieldname === "mask") {
+    if (MASK_FIELDS.has(file.fieldname)) {
       const looksJson = file.originalname.toLowerCase().endsWith(".json");
       if (!looksJson || !ALLOWED_MASK.has(file.mimetype)) {
         return cb(ApiError.badRequest("The mask must be a .json file"));
@@ -65,4 +75,5 @@ export const uploadScanFiles = multer({
 }).fields([
   { name: "file", maxCount: 1 },
   { name: "mask", maxCount: 1 },
+  { name: "discMask", maxCount: 1 },
 ]);

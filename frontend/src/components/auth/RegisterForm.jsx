@@ -71,7 +71,7 @@ export function RegisterForm() {
 
       <p className="text-center text-sm text-ash-500">
         Already registered?{" "}
-        <Link to="/login" className="text-ash-200 underline underline-offset-4 hover:text-white">
+        <Link to="/login" className="text-ash-200 underline underline-offset-4 hover:text-strong">
           Login →
         </Link>
       </p>

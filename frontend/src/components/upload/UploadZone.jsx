@@ -12,16 +12,21 @@ const ANALYSIS_STEPS = [
   "Lumbar lordosis",
   "Vertebral slip",
   "Compression fracture",
+  "Disc degeneration",
+  "Herniated disc",
 ];
 
-/** Drag-and-drop targets for the X-ray and its segmentation mask. */
+/** Drag-and-drop targets for the X-ray and its segmentation masks. */
 export function UploadZone() {
   const {
     pendingFile,
     pendingMask,
+    pendingDiscMask,
     setPendingFile,
     setPendingMask,
+    setPendingDiscMask,
     clearPendingMask,
+    clearPendingDiscMask,
     devMode,
     toggleDevMode,
   } = useDiagnosisStore();
@@ -42,15 +47,15 @@ export function UploadZone() {
     [setPendingFile]
   );
 
-  const onDropMask = useCallback(
-    (accepted, rejected) => {
+  const makeJsonDrop = useCallback(
+    (setter) => (accepted, rejected) => {
       if (rejected.length) {
         toast.error("The mask must be a .json file");
         return;
       }
-      if (accepted[0]) setPendingMask(accepted[0]);
+      if (accepted[0]) setter(accepted[0]);
     },
-    [setPendingMask]
+    []
   );
 
   const image = useDropzone({
@@ -61,7 +66,14 @@ export function UploadZone() {
   });
 
   const mask = useDropzone({
-    onDrop: onDropMask,
+    onDrop: makeJsonDrop(setPendingMask),
+    accept: ACCEPTED_MASK_FILES,
+    maxSize: MAX_FILE_BYTES,
+    multiple: false,
+  });
+
+  const discMask = useDropzone({
+    onDrop: makeJsonDrop(setPendingDiscMask),
     accept: ACCEPTED_MASK_FILES,
     maxSize: MAX_FILE_BYTES,
     multiple: false,
@@ -99,52 +111,23 @@ export function UploadZone() {
         </div>
       </section>
 
-      {/* Step 2 — the mask. Normally the model makes it; the developer switch
-          replaces that with a file of your own. The two are exclusive: an
-          uploaded mask is used as-is and segmentation never runs. */}
+      {/* Step 2 — the vertebra mask. Normally the model makes it; the developer
+          switch replaces that with a file of your own. */}
       <section className="space-y-2">
         <StepLabel index={2} done={devMode ? Boolean(pendingMask) : Boolean(pendingFile)}>
-          Segmentation mask
+          Vertebrae mask
         </StepLabel>
 
         {devMode ? (
           <>
-            {pendingMask ? (
-              <div className="flex items-center gap-2.5 rounded-xl border border-ink-600 bg-ink-850 px-3 py-2.5">
-                <FileJson size={16} className="shrink-0 text-ash-400" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs text-ash-100">{pendingMask.name}</p>
-                  <p className="text-[0.7rem] text-ash-500">{formatBytes(pendingMask.size)}</p>
-                </div>
-                <button
-                  onClick={clearPendingMask}
-                  aria-label="Remove mask"
-                  className="shrink-0 text-ash-500 hover:text-ash-100"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            ) : (
-              <div
-                {...mask.getRootProps()}
-                role="button"
-                tabIndex={0}
-                aria-label="Upload the segmentation mask JSON"
-                className={cn(
-                  "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-5 text-center transition-colors",
-                  mask.isDragActive
-                    ? "border-ash-300 bg-ink-800"
-                    : "border-ink-600 bg-ink-900 hover:border-ink-500 hover:bg-ink-850"
-                )}
-              >
-                <input {...mask.getInputProps()} />
-                <FileJson size={18} className="text-ash-500" />
-                <p className="text-xs font-medium text-ash-100">Upload mask JSON</p>
-                <p className="text-[0.7rem] text-ash-500">
-                  COCO annotations or vertebra polygons
-                </p>
-              </div>
-            )}
+            <MaskDropSlot
+              file={pendingMask}
+              onClear={clearPendingMask}
+              dropzone={mask}
+              label="Upload vertebra mask JSON"
+              hint="COCO annotations, vertebra polygons, or combined mask"
+              ariaLabel="Upload the vertebra segmentation mask JSON"
+            />
             <p className="text-[0.7rem] leading-snug text-ash-500">
               Automatic segmentation is skipped. The mask you upload is used
               exactly as given.
@@ -158,6 +141,42 @@ export function UploadZone() {
               <p className="text-[0.7rem] leading-snug text-ash-500">
                 The model outlines L1&ndash;L5 from your X-ray when you press
                 Proceed. This adds a few seconds.
+              </p>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Step 3 — the disc-gap mask. Normally the model generates G1–G4;
+          the developer switch allows overriding with a manual JSON file. */}
+      <section className="space-y-2">
+        <StepLabel index={3} done={devMode ? Boolean(pendingDiscMask) : Boolean(pendingFile)}>
+          Disc-gap mask
+        </StepLabel>
+
+        {devMode ? (
+          <>
+            <MaskDropSlot
+              file={pendingDiscMask}
+              onClear={clearPendingDiscMask}
+              dropzone={discMask}
+              label="Upload disc-gap mask JSON (optional)"
+              hint="COCO disc contours (G1–G4) or {discs: [...]} polygons"
+              ariaLabel="Upload the disc-gap segmentation mask JSON"
+            />
+            <p className="text-[0.7rem] leading-snug text-ash-500">
+              Optional override. Labels G1&ndash;G4 (or reused L1&ndash;L4) normalize to G1&ndash;G4;
+              leave empty to let automatic gap segmentation run instead.
+            </p>
+          </>
+        ) : (
+          <div className="flex items-start gap-2.5 rounded-xl border border-ink-600 bg-ink-850 px-3 py-3">
+            <Sparkles size={15} className="mt-0.5 shrink-0 text-ash-400" />
+            <div className="space-y-0.5">
+              <p className="text-xs text-ash-200">Generated automatically</p>
+              <p className="text-[0.7rem] leading-snug text-ash-500">
+                The model outlines intervertebral gaps G1&ndash;G4 from your X-ray
+                when you press Proceed, feeding Disc Degeneration &amp; Herniated Disc.
               </p>
             </div>
           </div>
@@ -210,7 +229,7 @@ export function UploadZone() {
                 : "border-ink-600 text-ash-500"
             )}
           >
-            {devMode ? "manual mask" : "off"}
+            {devMode ? "manual masks" : "off"}
           </span>
         </button>
       </div>
@@ -234,6 +253,48 @@ export function UploadZone() {
           ))}
         </ul>
       </div>
+    </div>
+  );
+}
+
+/** Shared JSON mask file dropzone / selected chip. */
+function MaskDropSlot({ file, onClear, dropzone, label, hint, ariaLabel }) {
+  if (file) {
+    return (
+      <div className="flex items-center gap-2.5 rounded-xl border border-ink-600 bg-ink-850 px-3 py-2.5">
+        <FileJson size={16} className="shrink-0 text-ash-400" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs text-ash-100">{file.name}</p>
+          <p className="text-[0.7rem] text-ash-500">{formatBytes(file.size)}</p>
+        </div>
+        <button
+          onClick={onClear}
+          aria-label={`Remove ${label}`}
+          className="shrink-0 text-ash-500 hover:text-ash-100"
+        >
+          <X size={14} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      {...dropzone.getRootProps()}
+      role="button"
+      tabIndex={0}
+      aria-label={ariaLabel}
+      className={cn(
+        "flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed px-4 py-5 text-center transition-colors",
+        dropzone.isDragActive
+          ? "border-ash-300 bg-ink-800"
+          : "border-ink-600 bg-ink-900 hover:border-ink-500 hover:bg-ink-850"
+      )}
+    >
+      <input {...dropzone.getInputProps()} />
+      <FileJson size={18} className="text-ash-500" />
+      <p className="text-xs font-medium text-ash-100">{label}</p>
+      <p className="text-[0.7rem] text-ash-500">{hint}</p>
     </div>
   );
 }

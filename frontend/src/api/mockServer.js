@@ -82,6 +82,44 @@ const CONDITIONS = [
     },
     caveats: ["Mock data — no measurement was made."],
   },
+  {
+    condition: "disc_degeneration",
+    severity: "mild",
+    confidence: 0.84,
+    summary:
+      "Disc space narrowing detected at G4 (0.68x relative to the tallest intact reference disc).",
+    metrics: {
+      referenceHeightPx: 42.0,
+      minNormalisedHeight: 0.68,
+      discCount: 4,
+      perLevel: [
+        { level: "G1", heightPx: 42.0, normalisedHeight: 1.0, severity: "normal" },
+        { level: "G2", heightPx: 39.5, normalisedHeight: 0.94, severity: "normal" },
+        { level: "G3", heightPx: 36.1, normalisedHeight: 0.86, severity: "normal" },
+        { level: "G4", heightPx: 28.6, normalisedHeight: 0.68, severity: "mild" },
+      ],
+    },
+    caveats: ["Mock data — no measurement was made."],
+  },
+  {
+    condition: "herniated_disc",
+    severity: "moderate",
+    confidence: 0.81,
+    summary:
+      "Suspicious posterior bulge / contour irregularity at G4 (score 0.27).",
+    metrics: {
+      maxScore: 0.27,
+      maxProtrusionPx: 14.5,
+      discCount: 4,
+      perLevel: [
+        { level: "G1", protrusionPx: 1.0, score: 0.14, severity: "normal" },
+        { level: "G2", protrusionPx: 2.2, score: 0.16, severity: "normal" },
+        { level: "G3", protrusionPx: 3.1, score: 0.18, severity: "normal" },
+        { level: "G4", protrusionPx: 14.5, score: 0.27, severity: "moderate" },
+      ],
+    },
+    caveats: ["Mock data — no measurement was made."],
+  },
 ];
 
 /**
@@ -246,11 +284,11 @@ export const mockApi = {
     };
   },
 
-  async uploadXray(file, mask) {
+  async uploadXray(file, mask, discMask) {
     await wait(LATENCY);
     // Mirrors the real backend, which rejects an upload with no mask while
     // automatic segmentation is unavailable.
-    if (!mask) {
+    if (!mask && !discMask) {
       const error = new Error("A segmentation mask is required");
       error.response = {
         data: {
@@ -267,9 +305,11 @@ export const mockApi = {
       status: "uploaded",
       originalUrl: URL.createObjectURL(file),
       fileName: file.name,
-      maskJson: await readMaskJson(mask),
-      maskSource: "user",
-      maskName: mask.name,
+      maskJson: mask ? await readMaskJson(mask) : MOCK_MASK,
+      discMaskJson: discMask ? await readMaskJson(discMask) : null,
+      maskSource: mask ? "user" : "model",
+      maskName: mask?.name ?? null,
+      discMaskName: discMask?.name ?? null,
       heatmaps: [],
       reportMarkdown: null,
       createdAt: new Date().toISOString(),

@@ -7,15 +7,16 @@ const unwrap = (response) => response.data?.data ?? response.data;
 
 /**
  * @param {File} file  the X-ray
- * @param {File} [mask] segmentation mask JSON — required while automatic
- *   segmentation is unavailable
+ * @param {File} [mask] manual vertebra segmentation mask JSON
+ * @param {File} [discMask] manual intervertebral disc-gap mask JSON
  */
-export async function uploadXray(file, mask, onProgress) {
-  if (USE_MOCK) return mockApi.uploadXray(file, mask);
+export async function uploadXray(file, mask, discMask, onProgress) {
+  if (USE_MOCK) return mockApi.uploadXray(file, mask, discMask);
 
   const form = new FormData();
   form.append("file", file);
   if (mask) form.append("mask", mask);
+  if (discMask) form.append("discMask", discMask);
   return unwrap(
     await api.post("/scan/upload", form, {
       headers: { "Content-Type": "multipart/form-data" },
